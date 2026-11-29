@@ -210,15 +210,18 @@ $("cur").value=state.cur||"";
 $("cur").oninput=function(){state.cur=$("cur").value;state.curAt=Date.now();state.curSrc="manual";persist();render();showHint()};
 function normalize(p){p=parseFloat(p);if(!(p>0))throw 0;if(p>1e6)p/=10;return Math.round(p)}
 var SOURCES=[
+ {n:"Wallex",u:"https://api.wallex.ir/v1/markets",f:function(j){var m=j.result.symbols.USDTTMN,t=m.stats||m;return t.lastPrice||t.bidPrice||t.askPrice}},
  {n:"Nobitex",u:"https://api.nobitex.ir/v3/orderbook/USDTIRT",f:function(j){return j.lastTradePrice}},
- {n:"Nobitex",u:"https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls",f:function(j){return j.stats["usdt-rls"].latest}},
- {n:"Wallex",u:"https://api.wallex.ir/v1/markets",f:function(j){return j.result.symbols.USDTTMN.stats.lastPrice}}
+ {n:"Nobitex",u:"https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls",f:function(j){return j.stats["usdt-rls"].latest}}
 ];
-function getPrice(i){
-  if(i>=SOURCES.length)return Promise.reject();
+function getPrice(i,errs){
+  errs=errs||[];
+  if(i>=SOURCES.length){var e=new Error("all failed");e.errs=errs;return Promise.reject(e)}
   var x=SOURCES[i];
-  return fetch(x.u,{signal:AbortSignal.timeout?AbortSignal.timeout(8000):undefined}).then(function(r){return r.json()})
-    .then(function(j){return {p:normalize(x.f(j)),n:x.n}}).catch(function(){return getPrice(i+1)});
+  return fetch(x.u,{signal:AbortSignal.timeout?AbortSignal.timeout(6000):undefined})
+    .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})
+    .then(function(j){return {p:normalize(x.f(j)),n:x.n}})
+    .catch(function(e){errs.push(x.n+": "+(e&&e.name==="TypeError"?"blocked or offline (CORS/network)":(e&&e.name==="TimeoutError"?"timeout":(e&&e.message)||"unexpected data")));return getPrice(i+1,errs)});
 }
 function showHint(pre){
   var h=pre||"";
@@ -231,7 +234,7 @@ function showHint(pre){
 function doFetch(silent){
   if(!silent)$("priceHint").textContent="Fetching…";
   getPrice(0).then(function(r){state.cur=String(r.p);state.curAt=Date.now();state.curSrc=r.n;$("cur").value=state.cur;persist();render();showHint()})
-    .catch(function(){showHint("Couldn’t reach an exchange. Showing the last saved price. ")});
+    .catch(function(e){showHint("Couldn’t get a price ("+((e&&e.errs)||[]).join("; ")+"). Showing the last saved price. ")});
 }
 $("fetch").onclick=function(){doFetch(false)};
 initDates();render();showHint();doFetch(true);
