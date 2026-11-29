@@ -58,6 +58,9 @@ h2{font-size:16px;margin:0 0 4px}
     <button id="fetch" type="button">Refresh price</button>
   </div>
   <p class="hint" id="priceHint"></p>
+  <details style="margin-top:8px"><summary style="font-size:13px;color:var(--mute);cursor:pointer">Price relay (optional)</summary>
+    <label style="margin-top:8px">Your relay URL (returns {"price": number})<input id="proxy" type="text" inputmode="url" placeholder="https://your-worker.workers.dev"></label>
+  </details>
 </section>
 
 <section class="card hero" aria-live="polite">
@@ -212,12 +215,15 @@ function normalize(p){p=parseFloat(p);if(!(p>0))throw 0;if(p>1e6)p/=10;return Ma
 var SOURCES=[
  {n:"Wallex",u:"https://api.wallex.ir/v1/markets",f:function(j){var m=j.result.symbols.USDTTMN,t=m.stats||m;return t.lastPrice||t.bidPrice||t.askPrice}},
  {n:"Nobitex",u:"https://api.nobitex.ir/v3/orderbook/USDTIRT",f:function(j){return j.lastTradePrice}},
- {n:"Nobitex",u:"https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls",f:function(j){return j.stats["usdt-rls"].latest}}
+ {n:"Nobitex",u:"https://api.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls",f:function(j){return j.stats["usdt-rls"].latest}},
+ {n:"Wallex via relay",u:"https://api.allorigins.win/raw?url="+encodeURIComponent("https://api.wallex.ir/v1/markets"),f:function(j){var m=j.result.symbols.USDTTMN,t=m.stats||m;return t.lastPrice||t.bidPrice||t.askPrice}},
+ {n:"Nobitex via relay",u:"https://api.allorigins.win/raw?url="+encodeURIComponent("https://api.nobitex.ir/v3/orderbook/USDTIRT"),f:function(j){return j.lastTradePrice}}
 ];
+function srcs(){var l=SOURCES.slice();if(state.proxy)l.unshift({n:"My relay",u:state.proxy,f:function(j){return j.price}});return l}
 function getPrice(i,errs){
   errs=errs||[];
-  if(i>=SOURCES.length){var e=new Error("all failed");e.errs=errs;return Promise.reject(e)}
-  var x=SOURCES[i];
+  var L=srcs();if(i>=L.length){var e=new Error("all failed");e.errs=errs;return Promise.reject(e)}
+  var x=L[i];
   return fetch(x.u,{signal:AbortSignal.timeout?AbortSignal.timeout(6000):undefined})
     .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})
     .then(function(j){return {p:normalize(x.f(j)),n:x.n}})
@@ -237,6 +243,7 @@ function doFetch(silent){
     .catch(function(e){showHint("Couldn’t get a price ("+((e&&e.errs)||[]).join("; ")+"). Showing the last saved price. ")});
 }
 $("fetch").onclick=function(){doFetch(false)};
+$("proxy").value=state.proxy||"";$("proxy").onchange=function(){state.proxy=$("proxy").value.trim();persist()};
 initDates();render();showHint();doFetch(true);
 try{if("serviceWorker" in navigator&&location.protocol.indexOf("http")===0)navigator.serviceWorker.register("sw.js").catch(function(){})}catch(e){}
 })();
